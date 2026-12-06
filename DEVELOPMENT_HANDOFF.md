@@ -78,9 +78,13 @@ Existing deck/app settings remain owned by the recovered application and are not
 
 ## Build commands
 
-Full release build:
+Release build (quick core gate, the default):
 
 py -3 scripts\build_release.py --out dist
+
+Every regression test (what the nightly workflow runs):
+
+py -3 scripts\build_release.py --tests full --out dist
 
 The release builder:
 
@@ -88,12 +92,18 @@ The release builder:
 2. writes the generated core payload for the launcher
 3. runs JavaScript syntax checks
 4. runs updater Go tests
-5. runs focused Playwright regressions
+5. runs the core regressions (or all of them with --tests full), plus any test file named in YGO_EXTRA_TESTS
 6. cross-builds the Windows amd64 launcher with the checked-in icon resource object and validates all linked icon images
 7. validates the built candidate through the updater's download/identity path
 8. creates standalone, portable, source, update manifest, and checksum artifacts
 
-## Current focused tests
+## Test tiers (owner, 2026-12-06)
+
+The owner wants quicker releases with fewer tests. Releases, pull requests and pushes run only the core set in CORE_TESTS of scripts/build_release.py (signing hook, update timers, update banner clicks, duel review and embedded-slot fit, Practice Dummy decisions, deck search), plus JavaScript syntax checks, the updater Go tests, the built-candidate validation, and any tests/*.py file the change itself touched (the workflow passes them in YGO_EXTRA_TESTS). Signing, the icon check, the manifest, checksums and the immutable-release guards are unchanged.
+
+The full suite below and the complete Source ZIP rebuild (scripts/check_source_package.py) run in .github/workflows/nightly-full-tests.yml at 07:00 UTC, skipped when main has not changed since the last passing night, and can be started by hand from Actions. A nightly failure does not block a release; fix it in the next change.
+
+Full suite (FULL_TESTS):
 
 - tests/test_rc262_choice_cards.py
 - tests/test_rc261_replay.py

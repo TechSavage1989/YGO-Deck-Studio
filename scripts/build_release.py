@@ -49,15 +49,36 @@ def zip_tree(src:Path,out:Path,root_name:str,exclude=()):
             if rel in exclude or any(rel.startswith(x.rstrip('/')+'/') for x in exclude): continue
             z.write(p,f'{root_name}/{rel}')
 
+# Release gate (owner, 2026-12-06): releases run only this quick core set, plus any test file the
+# change itself touched (YGO_EXTRA_TESTS, filled in by the workflow). The full suite runs nightly
+# (.github/workflows/nightly-full-tests.yml) and can be run by hand with --tests full.
+CORE_TESTS=[
+    'tests/test_code_signing_hook.py',          # signing hook: a release must be signed
+    'tests/test_rc236_update_client_timers.py', # update checks: startup, 5-minute and focus timers
+    'tests/test_rc238_update_banner_clicks.py', # update banner on the packaged stylesheet, real clicks
+    'tests/test_rc243_duel_review.py',          # app loads, duel review works, JavaScript fits the embedded slots
+    'tests/test_rc242_practice_dummy_decisions.py', # Practice Dummy decisions (main duel feature)
+    'tests/test_rc260_deck_search.py',          # deck builder search (main editor feature)
+]
+FULL_TESTS=['tests/test_code_signing_hook.py','tests/test_rc262_choice_cards.py','tests/test_rc261_replay.py','tests/test_rc260_deck_search.py','tests/test_rc257_owner_sound_map.py','tests/test_rc253_shuffle_activation_sfx.py','tests/test_rc252_particle_fx.py','tests/test_rc251_recorded_sfx.py','tests/test_rc249_effect_labels.py','tests/test_rc248_pacing.py','tests/test_rc247_battle_fx_sound.py','tests/test_rc245_event_presentation.py','tests/test_rc244_minified_embed.py','tests/test_rc243_duel_review.py','tests/test_rc242_practice_dummy_decisions.py','tests/test_rc236_update_client_timers.py','tests/test_rc238_update_banner_clicks.py','tests/test_rc235_named_identity_legality_explanations.py','tests/test_rc234_shared_extra_monster_zones.py','tests/test_rc233_xyz_material_and_final_chain.py','tests/test_rc232_visual_log_click_routing.py','tests/test_rc230_exact_material_autosubmit.py']
+
+def selected_tests(level:str)->list[str]:
+    tests=list(FULL_TESTS if level=='full' else CORE_TESTS)
+    for t in os.environ.get('YGO_EXTRA_TESTS','').split():
+        t=t.replace('\\','/')
+        if t.startswith('tests/') and t.endswith('.py') and (ROOT/t).is_file() and t not in tests:
+            tests.append(t)
+    return tests
+
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--out',type=Path,default=ROOT/'dist');ap.add_argument('--skip-tests',action='store_true');args=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('--out',type=Path,default=ROOT/'dist');ap.add_argument('--skip-tests',action='store_true');ap.add_argument('--tests',choices=('core','full'),default='core',help='core (default): the quick release gate; full: every regression test (nightly)');args=ap.parse_args()
     v=version(); rc=v.rsplit('rc',1)[-1]; out=args.out.resolve(); shutil.rmtree(out,ignore_errors=True);out.mkdir(parents=True)
     core=ROOT/'launcher/payload/YGODeckStudioCore.exe';core.parent.mkdir(parents=True,exist_ok=True)
     run(sys.executable,ROOT/'tools/patch_embedded_web.py',ROOT/'base/YGO_Deck_Studio_3_v3.0.0-alpha.221-duelcore.1-rc189_Base.exe',ROOT/'web',core)
     if not args.skip_tests:
         run('node','--check',ROOT/'web/js/app.js');run('node','--check',ROOT/'web/js/duel-core.js')
         run('go','test','./launcher/updater')
-        for t in ['tests/test_code_signing_hook.py','tests/test_rc262_choice_cards.py','tests/test_rc261_replay.py','tests/test_rc260_deck_search.py','tests/test_rc257_owner_sound_map.py','tests/test_rc253_shuffle_activation_sfx.py','tests/test_rc252_particle_fx.py','tests/test_rc251_recorded_sfx.py','tests/test_rc249_effect_labels.py','tests/test_rc248_pacing.py','tests/test_rc247_battle_fx_sound.py','tests/test_rc245_event_presentation.py','tests/test_rc244_minified_embed.py','tests/test_rc243_duel_review.py','tests/test_rc242_practice_dummy_decisions.py','tests/test_rc236_update_client_timers.py','tests/test_rc238_update_banner_clicks.py','tests/test_rc235_named_identity_legality_explanations.py','tests/test_rc234_shared_extra_monster_zones.py','tests/test_rc233_xyz_material_and_final_chain.py','tests/test_rc232_visual_log_click_routing.py','tests/test_rc230_exact_material_autosubmit.py']:
+        for t in selected_tests(args.tests):
             run(sys.executable,ROOT/t)
     asset_name=EXECUTABLE_NAME;exe=out/asset_name
     env=os.environ.copy();env.update({'GOOS':'windows','GOARCH':'amd64','CGO_ENABLED':'0'})
