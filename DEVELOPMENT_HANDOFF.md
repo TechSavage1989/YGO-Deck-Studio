@@ -208,3 +208,7 @@ The release build now needs Node.js with npx: tools/patch_embedded_web.py minifi
 ## Publish button — 2026-11-16
 
 The Build and Release workflow accepts a manual run (workflow_dispatch) on main that builds and publishes the version in launcher/version.go, creating the tag itself. Since 2026-11-17 each published build is a full release marked Latest (previously prereleases); Mark Latest Release re-promotes an older one. Tag pushes still work. Both paths now check the built manifest against the tag before publishing. No application change and no version bump.
+
+## README showcase layout — 2026-12-06
+
+The README moved to the shared showcase layout (docs/REPOSITORY_STANDARDS.md section 1) on Dec 6 2026: logo at docs/images/logo.png (converted from web/assets/app_icon.ico), badges, feature tiles, a 2x2 screenshot table with the other four screenshots in a collapsible block, and a Download table of the real asset names. Docs-only; no version bump.
