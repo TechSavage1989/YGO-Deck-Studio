@@ -1,0 +1,60 @@
+name: Nightly Full Tests
+
+# The owner wants quick releases (2026-12-06): the release build runs only the core tests, and the
+# full regression suite plus the Source ZIP rebuild run here every night instead. Nothing is signed,
+# uploaded or published. A failure here does not block releases; fix it in the next change.
+on:
+  schedule:
+    - cron: '0 7 * * *'  # 07:00 UTC, about 2 AM US Eastern
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  full-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip when main has not changed since the last nightly
+        id: changed
+        if: ${{ github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          LAST="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-full-tests.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true)"
+          if [ "$LAST" = "$GITHUB_SHA" ]; then
+            echo "Full suite already passed on $GITHUB_SHA; nothing to re-run."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v5
+        if: ${{ steps.changed.outputs.skip != 'true' }}
+        with:
+          go-version: '1.23.x'
+      - uses: actions/setup-python@v5
+        if: ${{ steps.changed.outputs.skip != 'true' }}
+        with:
+          python-version: '3.13'
+      - name: Enforce repository layout
+        if: ${{ steps.changed.outputs.skip != 'true' }}
+        run: python scripts/check_layout.py
+      - name: Install browser test dependencies
+        if: ${{ steps.changed.outputs.skip != 'true' }}
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m playwright install --with-deps chromium
+      - name: Full build and every regression test
+        if: ${{ steps.changed.outputs.skip != 'true' }}
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/rc241-source.zip" "https://github.com/TechSavage1989/YGO-Deck-Studio/releases/download/v3.0.0-alpha.221-duelcore.1-rc241/YGO_Deck_Studio_3_v3.0.0-alpha.221-duelcore.1-rc241_Source_Chat.zip"
+          python scripts/prepare_recovered_source.py --snapshot "$RUNNER_TEMP/rc241-source.zip" --out "$RUNNER_TEMP/ygo-complete"
+          python "$RUNNER_TEMP/ygo-complete/scripts/build_release.py" --tests full --out "$GITHUB_WORKSPACE/dist"
+      - name: Rebuild extracted complete Source ZIP
+        if: ${{ steps.changed.outputs.skip != 'true' }}
+        run: python scripts/check_source_package.py

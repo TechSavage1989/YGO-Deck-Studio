@@ -80,8 +80,6 @@ jobs:
           python-version: '3.13'
       - name: Enforce repository layout
         run: python scripts/check_layout.py
-      - name: Launcher/updater source checks
-        run: go test ./launcher/updater
       - name: Browser source checks
         if: ${{ hashFiles('web/js/app.js', 'web/js/duel-core.js') != '' }}
         run: |
@@ -91,17 +89,38 @@ jobs:
         run: |
           python -m pip install -r requirements-dev.txt
           python -m playwright install --with-deps chromium
+      # Quick release gate (owner, 2026-12-06): the build runs only the core tests in
+      # scripts/build_release.py plus any test file this change touched. The full suite and the
+      # Source ZIP rebuild run every night in nightly-full-tests.yml, not before each release.
+      - name: Find test files this change touched
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          case "$EVENT" in
+            pull_request) BASE="$PR_BASE" ;;
+            push) BASE="$PUSH_BEFORE" ;;
+            *) BASE="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)" ;;
+          esac
+          EXTRA=""
+          if [ -n "$BASE" ] && [ "$BASE" != "0000000000000000000000000000000000000000" ]; then
+            EXTRA="$(gh api "repos/$GITHUB_REPOSITORY/compare/${BASE}...${GITHUB_SHA}" --jq '.files[] | select(.status != "removed") | .filename' 2>/dev/null | grep -E '^tests/[^/]+\.py$' | tr '\n' ' ' || true)"
+          fi
+          echo "Core tests plus changed test files: ${EXTRA:-none}"
+          echo "YGO_EXTRA_TESTS=$EXTRA" >> "$GITHUB_ENV"
       - name: Prepare verified recovered source with current checkout
         if: ${{ hashFiles('base/*.exe') == '' }}
         run: |
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/rc241-source.zip" "https://github.com/TechSavage1989/YGO-Deck-Studio/releases/download/v3.0.0-alpha.221-duelcore.1-rc241/YGO_Deck_Studio_3_v3.0.0-alpha.221-duelcore.1-rc241_Source_Chat.zip"
           python scripts/prepare_recovered_source.py --snapshot "$RUNNER_TEMP/rc241-source.zip" --out "$RUNNER_TEMP/ygo-complete"
-          python "$RUNNER_TEMP/ygo-complete/scripts/build_release.py" --out "$GITHUB_WORKSPACE/dist"
-      - name: Full release build when recovered baseline is available
+          python "$RUNNER_TEMP/ygo-complete/scripts/build_release.py" --tests core --out "$GITHUB_WORKSPACE/dist"
+      - name: Release build when recovered baseline is available
         if: ${{ hashFiles('base/*.exe') != '' }}
-        run: python scripts/build_release.py --out dist
-      - name: Rebuild extracted complete Source ZIP
-        run: python scripts/check_source_package.py
+        run: python scripts/build_release.py --tests core --out dist
       - uses: actions/upload-artifact@v4
         if: ${{ hashFiles('dist/*') != '' }}
         with:

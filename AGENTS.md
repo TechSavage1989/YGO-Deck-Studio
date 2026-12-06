@@ -60,7 +60,7 @@ Run at minimum:
 - python tests/test_rc238_update_banner_clicks.py (loads source and packaged stylesheets; real mouse clicks only)
 - current targeted duel-selection, Xyz-material, shared-EMZ, visual-log, and named-identity regressions
 
-The release builder runs the current focused set automatically.
+Release gate (owner, 2026-12-06: quicker releases, fewer tests): the release builder runs only the core set in CORE_TESTS of scripts/build_release.py, plus any tests/*.py file the change touched (the workflow passes them in YGO_EXTRA_TESTS). The full suite (`--tests full`) and the Source ZIP rebuild run nightly in .github/workflows/nightly-full-tests.yml, not before each release. When a new feature becomes a main feature, add its test to CORE_TESTS; otherwise add new tests to FULL_TESTS only. Never drop signing, the icon check, manifest/checksum generation or the release guards to save time.
 
 ## Update architecture
 
